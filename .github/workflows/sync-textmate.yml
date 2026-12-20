@@ -1,0 +1,56 @@
+name: Sync TextMate grammar
+
+on:
+  repository_dispatch:
+    types: [textmate-updated]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-textmate
+  cancel-in-progress: false
+
+env:
+  TEXTMATE_REPO: shardscript-lang/shardscript-textmate
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve textmate HEAD
+        id: textmate
+        run: |
+          sha="$(git ls-remote "https://github.com/${TEXTMATE_REPO}" HEAD | cut -f1)"
+          if [ -z "$sha" ]; then
+            echo "Failed to resolve HEAD of ${TEXTMATE_REPO}" >&2
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "TextMate HEAD: $sha"
+
+      - name: Sync grammar and language configuration
+        run: |
+          base="https://raw.githubusercontent.com/${TEXTMATE_REPO}/${{ steps.textmate.outputs.sha }}"
+          curl -fsSL "$base/syntaxes/shardscript.tmLanguage.json" -o syntaxes/shardscript.tmLanguage.json
+          curl -fsSL "$base/language-configuration.json" -o language-configuration.json
+
+      - name: Commit and push
+        run: |
+          if git diff --quiet -- syntaxes/shardscript.tmLanguage.json language-configuration.json; then
+            echo "Already up to date."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add syntaxes/shardscript.tmLanguage.json language-configuration.json
+          git commit -m "chore: sync TextMate grammar to ${{ steps.textmate.outputs.sha }}"
+
+          git pull --rebase origin "${{ github.ref_name }}"
+          git push origin "HEAD:${{ github.ref_name }}"

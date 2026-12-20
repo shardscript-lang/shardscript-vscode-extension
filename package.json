@@ -1,0 +1,90 @@
+{
+  "name": "shardscript",
+  "displayName": "ShardScript",
+  "description": "ShardScript language support: syntax highlighting, diagnostics, hover, completion, navigation and more via the ShardScript language server.",
+  "version": "0.1.0",
+  "publisher": "Rikitav",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.91.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Linters"
+  ],
+  "keywords": [
+    "shardscript",
+    "shard",
+    "lsp"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/shardscript-lang/shardscript-vscode-extension"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onLanguage:shardscript",
+    "onCommand:shardscript.restartServer"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "shardscript",
+        "aliases": [
+          "ShardScript",
+          "shard"
+        ],
+        "extensions": [
+          ".shard"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "shardscript",
+        "scopeName": "source.shardscript",
+        "path": "./syntaxes/shardscript.tmLanguage.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "shardscript.restartServer",
+        "title": "ShardScript: Restart Language Server"
+      }
+    ],
+    "configuration": {
+      "title": "ShardScript",
+      "properties": {
+        "shardscript.server.path": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Absolute path to the ShardScript language server executable (`ss-lsp` / `shardscript-lsp`). When empty, the extension searches `PATH` and standard user/system installation directories."
+        },
+        "shardscript.server.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "markdownDescription": "Extra arguments passed to the language server. `--stdio` is appended automatically unless you specify `--stdio` or a `--port` transport."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "node esbuild.js",
+    "watch": "node esbuild.js --watch",
+    "check": "tsc --noEmit",
+    "package": "node esbuild.js --production && vsce package"
+  },
+  "dependencies": {
+    "vscode-languageclient": "^12.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "~1.91.0",
+    "esbuild": "^0.28.0",
+    "typescript": "^7.0.0"
+  }
+}
