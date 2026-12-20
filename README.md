@@ -29,27 +29,36 @@ are synced from that repository by
 
 ## Requirements
 
-The extension needs the **ShardScript language server** (`ss-lsp` / `lsp`),
-built from the [shardscript-lsp](https://github.com/Rikitav/shardscript-lsp)
-repository. The server links dynamically against `libShardScript.dll`
-(`libShardScript.so` on Linux), which the build places next to `lsp.exe`:
+The extension needs two components:
 
-```powershell
-cmake -B build -G Ninja
-ninja -C build lsp
-# -> build/bin/lsp.exe (+ libShardScript.dll)
-```
+1. The **ShardScript language server** (`ss-lsp` / `lsp`), from the
+   [shardscript-lsp](https://github.com/shardscript-lang/shardscript-lsp)
+   releases.
+2. The **ShardScript toolchain** (interpreter, `libShardScript`, and framework
+   libraries), from the
+   [ShardScript](https://github.com/shardscript-lang/ShardScript) releases.
 
-Keep the runtime library beside `lsp.exe` (or on `PATH` / the loader path).
+The server links dynamically against `libShardScript`, so the toolchain is
+required even if you already have a server binary. If the toolchain is already
+installed elsewhere, point one of `SHARDSCRIPT`, `SSPATH`, `SHARDSCRIPTPATH`, or
+`SHARDSCRIPT_PATH` at its interpreter, its `bin` directory, or its root.
 
-The extension locates the server in this order:
+The extension resolves them in this order:
 
-1. The `shardscript.server.path` setting.
-2. `ss-lsp` / `ss-lsp.exe` on `PATH`.
-3. Common build locations inside the workspace
-   (`build/bin/lsp.exe`, `out/build/x64-Clang-Release/bin/lsp.exe`).
+- **Server**: `shardscript.server.path`, the extension-managed install, `PATH`,
+  then common build locations (`build/bin/lsp.exe`,
+  `out/build/x64-Clang-Release/bin/lsp.exe`).
+- **Toolchain**: the environment variables above, then the extension-managed
+  install.
 
-The `--stdio` transport flag is passed automatically.
+If either is missing, the extension offers to download and install both from
+their latest releases. The `--stdio` transport flag is passed automatically.
+
+## Running scripts
+
+Press <kbd>F5</kbd> in a `.shard` file (or run **ShardScript: Run File**) to
+launch the current file with the toolchain's interpreter in an integrated
+terminal.
 
 ## Settings
 
@@ -61,6 +70,9 @@ The `--stdio` transport flag is passed automatically.
 ## Commands
 
 - **ShardScript: Restart Language Server**
+- **ShardScript: Download & Install Server and Toolchain**
+- **ShardScript: Run File**
+- **ShardScript: Configure Language Server Path**
 
 ## Development
 

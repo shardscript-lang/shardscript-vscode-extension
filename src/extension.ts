@@ -8,6 +8,15 @@ import {
   ServerOptions,
   TransportKind,
 } from 'vscode-languageclient/node';
+import { installServer, installedServerPath, openServerSettings } from './serverInstaller';
+import {
+  hasCoreLibNextTo,
+  installToolchain,
+  libraryPathEnvironment,
+  resolveToolchain,
+  TOOLCHAIN_ENV_VARS,
+  Toolchain,
+} from './toolchain';
 
 const LANGUAGE_ID = 'shardscript';
 const CLIENT_ID = 'shardscript-lsp';
@@ -15,6 +24,7 @@ const CLIENT_NAME = 'ShardScript Language Server';
 
 let client: LanguageClient | undefined;
 let output: LogOutputChannel | undefined;
+let extensionContext: ExtensionContext | undefined;
 
 function isExecutableFile(candidate: string): boolean {
   try {
@@ -203,6 +213,13 @@ function resolveServerPath(): string | undefined {
     return expandHome(configured);
   }
 
+  if (extensionContext) {
+    const installed = installedServerPath(extensionContext);
+    if (installed) {
+      return installed;
+    }
+  }
+
   const onPath = searchPath(pathBinaryNames());
 
   if (onPath) {
@@ -235,11 +252,12 @@ function serverArguments(): string[] {
   return args;
 }
 
-function createClient(command: string): LanguageClient {
+function createClient(command: string, toolchain: Toolchain): LanguageClient {
   const serverOptions: ServerOptions = {
     command,
     args: serverArguments(),
     transport: TransportKind.stdio,
+    options: hasCoreLibNextTo(command) ? undefined : { env: libraryPathEnvironment(toolchain) },
   };
 
   const clientOptions: LanguageClientOptions = {
@@ -253,17 +271,141 @@ function createClient(command: string): LanguageClient {
   return new LanguageClient(CLIENT_ID, CLIENT_NAME, serverOptions, clientOptions);
 }
 
-async function launch(): Promise<void> {
-  const command = resolveServerPath();
-
-  if (!command) {
-    void window.showErrorMessage(
-      'ShardScript: could not find the language server (ss-lsp / shardscript-lsp). Set "shardscript.server.path", add it to PATH, or install it to a standard directory.',
-    );
+async function promptForInstall(missing: string): Promise<void> {
+  const context = extensionContext;
+  if (!context) {
     return;
   }
 
-  client = createClient(command);
+  if (context.globalState.get<boolean>('install.promptSuppressed')) {
+    return;
+  }
+
+  const choice = await window.showWarningMessage(
+    `ShardScript: the ${missing} is required. Download and install it from the latest release now?`,
+    'Install',
+    'Open Settings',
+    "Don't Show Again",
+  );
+
+  if (choice === 'Install') {
+    await installAndRelaunch();
+  } else if (choice === 'Open Settings') {
+    await openServerSettings();
+  } else if (choice === "Don't Show Again") {
+    await context.globalState.update('install.promptSuppressed', true);
+  }
+}
+
+async function installAndRelaunch(): Promise<void> {
+  const context = extensionContext;
+  if (!context) {
+    return;
+  }
+
+  try {
+    if (!resolveToolchain(context)) {
+      await installToolchain(context, output);
+    }
+    if (!resolveServerPath()) {
+      await installServer(context, output);
+    }
+
+    await context.globalState.update('install.promptSuppressed', false);
+    await client?.stop();
+    client = undefined;
+    await launch();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    output?.appendLine(`Failed to install ShardScript components: ${message}`);
+    const action = await window.showErrorMessage(
+      `ShardScript: installation failed: ${message}`,
+      'Open Settings',
+    );
+    if (action === 'Open Settings') {
+      await openServerSettings();
+    }
+  }
+}
+
+function quoteShell(value: string): string {
+  if (process.platform === 'win32') {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+async function runFile(): Promise<void> {
+  const context = extensionContext;
+  const editor = window.activeTextEditor;
+
+  if (!context || !editor || editor.document.languageId !== LANGUAGE_ID) {
+    void window.showErrorMessage('ShardScript: open a ShardScript file to run it.');
+    return;
+  }
+
+  if (editor.document.isUntitled) {
+    void window.showErrorMessage('ShardScript: save the file before running it.');
+    return;
+  }
+
+  let toolchain = resolveToolchain(context);
+  if (!toolchain) {
+    const choice = await window.showWarningMessage(
+      'ShardScript: the toolchain with the interpreter is required to run scripts.',
+      'Install',
+      'Open Settings',
+    );
+
+    if (choice === 'Open Settings') {
+      await openServerSettings();
+      return;
+    }
+    if (choice !== 'Install') {
+      return;
+    }
+
+    try {
+      toolchain = await installToolchain(context, output);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      output?.appendLine(`Failed to install the ShardScript toolchain: ${message}`);
+      void window.showErrorMessage(`ShardScript: failed to install the toolchain: ${message}`);
+      return;
+    }
+  }
+
+  await editor.document.save();
+  const file = editor.document.uri.fsPath;
+  const terminal = window.createTerminal({
+    name: 'ShardScript',
+    cwd: path.dirname(file),
+  });
+  terminal.show();
+  terminal.sendText(`${quoteShell(toolchain.interpreter)} ${quoteShell(file)}`);
+}
+
+async function launch(): Promise<void> {
+  const context = extensionContext;
+  const command = resolveServerPath();
+  const toolchain = context ? resolveToolchain(context) : undefined;
+
+  if (!command || !toolchain) {
+    const missing = [
+      !command ? 'language server' : undefined,
+      !toolchain ? 'toolchain' : undefined,
+    ]
+      .filter((part): part is string => Boolean(part))
+      .join(' and ');
+
+    output?.appendLine(
+      `ShardScript is missing the ${missing}. Set "shardscript.server.path", set one of ${TOOLCHAIN_ENV_VARS.join(', ')}, or run "ShardScript: Download & Install".`,
+    );
+    void promptForInstall(missing);
+    return;
+  }
+
+  client = createClient(command, toolchain);
 
   try {
     await client.start();
@@ -277,6 +419,7 @@ async function launch(): Promise<void> {
 }
 
 export async function activate(context: ExtensionContext): Promise<void> {
+  extensionContext = context;
   output = window.createOutputChannel(CLIENT_NAME, { log: true });
   context.subscriptions.push(output);
 
@@ -285,6 +428,15 @@ export async function activate(context: ExtensionContext): Promise<void> {
       await client?.stop();
       client = undefined;
       await launch();
+    }),
+    commands.registerCommand('shardscript.install', async () => {
+      await installAndRelaunch();
+    }),
+    commands.registerCommand('shardscript.runFile', async () => {
+      await runFile();
+    }),
+    commands.registerCommand('shardscript.openServerSettings', async () => {
+      await openServerSettings();
     }),
   );
 

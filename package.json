@@ -24,7 +24,10 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "onLanguage:shardscript",
-    "onCommand:shardscript.restartServer"
+    "onCommand:shardscript.restartServer",
+    "onCommand:shardscript.install",
+    "onCommand:shardscript.runFile",
+    "onCommand:shardscript.openServerSettings"
   ],
   "contributes": {
     "languages": [
@@ -51,6 +54,25 @@
       {
         "command": "shardscript.restartServer",
         "title": "ShardScript: Restart Language Server"
+      },
+      {
+        "command": "shardscript.install",
+        "title": "ShardScript: Download & Install Server and Toolchain"
+      },
+      {
+        "command": "shardscript.runFile",
+        "title": "ShardScript: Run File"
+      },
+      {
+        "command": "shardscript.openServerSettings",
+        "title": "ShardScript: Configure Language Server Path"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "shardscript.runFile",
+        "key": "f5",
+        "when": "editorLangId == shardscript && editorTextFocus"
       }
     ],
     "configuration": {
